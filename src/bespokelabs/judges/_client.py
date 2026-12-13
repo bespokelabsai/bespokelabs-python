@@ -207,7 +207,9 @@ def _retry_delay(retries: int, response: Optional[httpx.Response]) -> float:
         retry_after = _retry_after(response)
         if retry_after is not None and math.isfinite(retry_after) and 0 <= retry_after <= MAX_RETRY_AFTER:
             return retry_after
-    delay = min(INITIAL_RETRY_DELAY * 2.0**retries, MAX_RETRY_DELAY)
+    # 0.5 seconds times 2 to the power 4 is already 8 seconds. A larger power can overflow a float after about 1,000
+    # retries.
+    delay = min(INITIAL_RETRY_DELAY * 2.0 ** min(retries, 4), MAX_RETRY_DELAY)
     return delay * (1 - 0.25 * random.random())
 
 

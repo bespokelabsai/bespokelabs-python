@@ -309,6 +309,8 @@ def test_the_wait_before_a_retry() -> None:
         assert 0.375 <= _client._retry_delay(0, answer(header)) <= 0.5
     assert 0.75 <= _client._retry_delay(1, None) <= 1
     assert 6 <= _client._retry_delay(10, None) <= 8
+    # A client with a very large max_retries keeps waiting 8 seconds at most, with no overflow.
+    assert 6 <= _client._retry_delay(5_000, None) <= 8
 
 
 async def test_an_error_has_its_status_detail_and_request_id(use_async: bool) -> None:
