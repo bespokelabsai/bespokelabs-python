@@ -53,3 +53,55 @@ billable input usage, support decisions, and available escalation metadata.
 
 `BespokeLabs` / `AsyncBespokeLabs` and `Client` / `AsyncClient` are compatibility
 aliases. The nested `client.nimble.system_one` interface remains available.
+
+# Judges
+
+Hosted judges have their own client in `bespokelabs.judges`. It is handwritten, and it uses the same
+`BESPOKE_API_KEY` and `BESPOKE_LABS_BASE_URL` environment variables as the Nimble client.
+
+Types:
+
+```python
+from bespokelabs.judges import (
+    Judge,
+    Calibration,
+    Quality,
+    Usage,
+    Decision,
+    BatchResults,
+    BatchResult,
+    BatchError,
+    Example,
+    DecisionLabel,
+    Label,
+    APIError,
+    APIConnectionError,
+)
+```
+
+Clients:
+
+```python
+from bespokelabs.judges import Judges, AsyncJudges
+```
+
+Methods:
+
+- <code title="post /v1/judges">judges.<a href="./src/bespokelabs/judges/_client.py">create</a>(name=..., instructions=..., labels=[...], examples=[...]) -> Judge</code>
+- <code title="get /v1/judges">judges.<a href="./src/bespokelabs/judges/_client.py">list</a>(limit=20, after=None) -> Iterator[Judge]</code>
+- <code title="get /v1/judges/{judge_id}">judges.<a href="./src/bespokelabs/judges/_client.py">get</a>(judge_id) -> Judge</code>
+- <code title="patch /v1/judges/{judge_id}">judges.<a href="./src/bespokelabs/judges/_client.py">update</a>(judge_id, name=None, instructions=None, labels=None) -> Judge</code>
+- <code title="delete /v1/judges/{judge_id}">judges.<a href="./src/bespokelabs/judges/_client.py">delete</a>(judge_id) -> None</code>
+- <code title="post /v1/judges/{judge_id}/decisions">judges.<a href="./src/bespokelabs/judges/_client.py">decide</a>(judge_id, inputs, idempotency_key=None) -> Decision</code>
+- <code title="post /v1/judges/{judge_id}/decisions/batch">judges.<a href="./src/bespokelabs/judges/_client.py">decide_batch</a>(judge_id, items) -> BatchResults</code>
+- <code title="post /v1/judges/{judge_id}/labels">judges.<a href="./src/bespokelabs/judges/_client.py">add_labels</a>(judge_id, labels) -> int</code>
+- <code title="post /v1/judges/{judge_id}/calibrate">judges.<a href="./src/bespokelabs/judges/_client.py">calibrate</a>(judge_id, inputs=[...], examples=[...]) -> Judge</code>
+
+`AsyncJudges` has the same methods, which you await. Its `list()` returns an async iterator.
+
+Limits that the API checks:
+
+- A judge has 2 to 20 labels, and its instructions have 1 to 20 inputs, each named in braces, e.g., `{reply}`.
+- `create()` takes up to 1,000 examples. `add_labels()` takes up to 1,000 labels.
+- `decide_batch()` takes 1 to 100 items. `calibrate()` takes 1 to 100 inputs and examples in all.
+- `list()` asks for 1 to 100 judges at a time.

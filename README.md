@@ -240,6 +240,142 @@ Use `await client.factcheck(...)` with `AsyncNimble`. Both clients accept
 `model` is not an argument to this method. The legacy
 `client.minicheck.factcheck.create(claim=..., context=...)` is unchanged.
 
+## Hosted judges
+
+A judge labels inputs for you. You give it instructions and a list of labels,
+and it gives one of the labels to each input that you send it. The client is
+`bespokelabs.judges`, which comes with this package. It uses the same
+`BESPOKE_API_KEY` and `BESPOKE_LABS_BASE_URL` environment variables as the
+Nimble client.
+
+```python
+from bespokelabs.judges import Judges
+
+with Judges() as judges:  # Reads BESPOKE_API_KEY from the environment.
+    judge = judges.create(
+        name="support-replies",
+        instructions=(
+            "Customer message: {message}\n"
+            "Assistant reply: {reply}\n"
+            'Label the reply "send" if it answers the customer, and "edit" if it does not.'
+        ),
+        labels=["send", "edit"],
+    )
+    decision = judges.decide(
+        judge.id,
+        {"message": "Where is my order?", "reply": "It ships tomorrow from our Austin warehouse."},
+    )
+    print(decision.label)
+```
+
+Name each input in the instructions in braces, e.g., `{reply}`. Each decision
+gives a value for every input. Keep the judge's ID, `judge.id`, to use the judge
+again later.
+
+A new judge calibrates before it is ready, and `judge.status` is `"calibrating"`
+until then. It answers every decision while it calibrates, but more slowly.
+`judge.calibration` says how many inputs it has seen, and about how many it
+needs. Decisions count toward them. To get a judge ready sooner, you can do
+either of these:
+
+- Pass `examples` to `create()`. Each example is inputs with the label that you
+  know is right. With 20 examples or more, the judge holds about 30% of them back
+  to measure how often it agrees with you.
+- Send past inputs, with or without labels, to `calibrate()`, up to 100 in each call.
+
+```python
+judge = judges.get(judge.id)
+calibration = judge.calibration
+needed = max(calibration.inputs_needed - calibration.inputs - calibration.queued, 0)
+judges.calibrate(judge.id, past_inputs[: min(needed, 100)])
+```
+
+Send your own labels for the judge's decisions with `add_labels()`. Labels are
+free. Once 20 labeled decisions exist, `judge.quality.agreement` says how often
+the judge's labels matched yours.
+
+```python
+judges.add_labels(
+    judge.id, [{"decision_id": decision.id, "label": "edit", "reason": "It gives no date."}]
+)
+```
+
+`decide_batch()` takes up to 100 inputs in one call. Each result has a label or
+an error, in the order of the inputs. `update()` renames a judge, or gives it new
+instructions or labels. New instructions or labels make a new version, which
+calibrates again. `delete()` deletes a judge and the inputs stored for it.
+
+### Billing
+
+Each decision is charged for its input tokens, which are the tokens of the
+judge's instructions and of the decision's inputs. Each input or example that a
+judge calibrates on is charged in the same way. Making a judge, or giving it new
+instructions or labels, also starts a calibration that is charged. Reading,
+renaming, labeling and deleting are free, and a call that gets an error is not
+charged. Each billed call says what it was charged for:
+
+- `decision.billed_input_tokens` for `decide()`.
+- `results.billed_input_tokens` for `decide_batch()`. Only the items with a label
+  are charged.
+- `judge.billed_input_tokens` and `judge.billed_calibrations` for `create()`,
+  `update()` and `calibrate()`.
+
+`judge.usage` counts the decisions of the judge's current version, their input
+tokens, and how many got each label.
+
+### Retries and errors
+
+The client repeats a call up to `max_retries` times (3 by default) after a 429,
+503 or 529 answer, or when it could not connect. The API gives those answers
+before a call does any work, so a repeated call is not charged twice. The client
+also repeats reads and decisions after a timeout, a 502 or a 504. It waits as
+long as the API's `Retry-After` header asks, up to 60 seconds.
+
+Each decision carries an `Idempotency-Key` header. A decision with a key that
+was used before returns the first decision, and is not charged again. To make a
+decision safe to repeat after your program restarts, pass your own key:
+
+```python
+decision = judges.decide(judge.id, inputs, idempotency_key=f"reply-{reply_id}")
+```
+
+Errors raise `bespokelabs.judges.APIError`, which has `status_code`, `detail`
+and `request_id`. A call that got no answer, e.g., because it timed out, raises
+`APIConnectionError`, a kind of `APIError` whose `status_code` is `None`. These
+are not the Nimble client's error classes.
+
+```python
+from bespokelabs.judges import APIError
+
+try:
+    judges.get("jdg_unknown")
+except APIError as error:
+    print(error.status_code, error.detail, error.request_id)
+```
+
+### Async usage of judges
+
+`AsyncJudges` has the same methods. `list()` returns an async iterator.
+
+```python
+import asyncio
+
+from bespokelabs.judges import AsyncJudges
+
+
+async def main() -> None:
+    async with AsyncJudges() as judges:
+        async for judge in judges.list():
+            print(judge.id, judge.name, judge.status)
+
+
+asyncio.run(main())
+```
+
+Both clients take `api_key`, `base_url`, `timeout` (300 seconds by default),
+`max_retries` and an httpx `transport`. See [the judges example](examples/judges.py)
+for a complete program.
+
 ## Async usage
 
 Simply import `AsyncNimble` instead of `Nimble` and use `await` with each API call:

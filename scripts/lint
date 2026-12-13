@@ -8,5 +8,5 @@ echo "==> Running lints"
 rye run lint
 
 echo "==> Making sure it imports"
-rye run python -c 'from bespokelabs.nimble import BespokeLabs'
+rye run python -c 'from bespokelabs.nimble import BespokeLabs; from bespokelabs.judges import Judges'
 

@@ -163,3 +163,26 @@ PYTHONPATH=src python -m pytest tests/test_nimble.py
 
 The fixture in `tests/fixtures/nimble-systemone.json` is the first recorded response from
 [Bespoke Nimble's smoke test](https://github.com/bespokelabsai/nimble/blob/f136b3f75721fda4ea961f73993cc50b08488835/docs/assets/modal-serving-smoke.json).
+
+## Hosted judges client maintenance
+
+`src/bespokelabs/judges/` is a handwritten client for `/v1/judges`. Stainless does
+not generate it, so keep it when you regenerate the SDK. It ships in the
+`bespokelabs-nimble` distribution as its own namespace portion. Do not add a
+shared `bespokelabs/__init__.py` or a root `py.typed` file for it.
+
+The client repeats a call only when that cannot do the work twice:
+
+- Any call after a 429, 503 or 529 answer, which the API gives before a call does any work.
+- Any call that could not connect, because it sent nothing.
+- Reads and decisions after a timeout, a 502 or a 504. A decision is safe to repeat because it
+  carries an Idempotency-Key, and the API returns the first decision for a key it has seen.
+
+Keep that rule in both `Judges` and `AsyncJudges`. A batch, a calibrate call, a new judge or a
+label that timed out may have run, so the client never repeats it.
+
+The tests run offline, against a fake API, without Prism or credentials:
+
+```sh
+PYTHONPATH=src python -m pytest tests/test_judges.py tests/test_package_namespace.py
+```
