@@ -1,0 +1,42 @@
+# The routes that the generated tests in tests/api_resources call, for the Prism
+# mock server that scripts/mock starts. The Stainless copy of the spec, which
+# .stats.yml used to name, can no longer be downloaded (403).
+openapi: 3.0.3
+info:
+  title: Bespoke Labs API, for the SDK's mock server
+  version: 0.0.0
+paths:
+  /v0/minicheck/factcheck:
+    post:
+      operationId: minicheck_factcheck_create
+      summary: Check a claim against a context.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - claim
+                - context
+              properties:
+                claim:
+                  type: string
+                  description: The claim to be fact-checked.
+                context:
+                  type: string
+                  description: The context to fact-check against.
+      responses:
+        "200":
+          description: How likely it is that the context supports the claim.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - support_prob
+                properties:
+                  support_prob:
+                    type: number
+              example:
+                support_prob: 0.5
