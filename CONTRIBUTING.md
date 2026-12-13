@@ -86,11 +86,12 @@ $ pip install ./path-to-wheel-file.whl
 
 ## Running tests
 
-Most tests require you to [set up a mock server](https://github.com/stoplightio/prism) against the OpenAPI spec to run the tests.
+The generated tests in `tests/api_resources` need a [mock server](https://github.com/stoplightio/prism)
+that serves the routes in `tests/fixtures/openapi.yml`. `./scripts/test` starts one if none is running.
 
 ```sh
 # you will need npm installed
-$ npx prism mock path/to/your/openapi.yml
+$ ./scripts/mock tests/fixtures/openapi.yml
 ```
 
 ```sh
