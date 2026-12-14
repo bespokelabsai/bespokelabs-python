@@ -15,6 +15,7 @@ A judge gets instructions and a list of labels, and gives one of the labels to e
 """
 
 from ._types import (
+    Mode as Mode,
     Judge as Judge,
     Label as Label,
     Usage as Usage,
@@ -40,6 +41,7 @@ __all__ = [
     "APIError",
     "APIConnectionError",
     "Judge",
+    "Mode",
     "Calibration",
     "Quality",
     "Usage",

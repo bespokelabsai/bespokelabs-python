@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Union, Mapping, Iterator, Optional, Sequence, overload
 from dataclasses import dataclass
-from typing_extensions import Required, TypedDict, override
+from typing_extensions import Literal, Required, TypedDict, override
 
 __all__ = [
+    "Mode",
     "Example",
     "DecisionLabel",
     "Label",
@@ -19,6 +20,12 @@ __all__ = [
     "BatchResult",
     "BatchResults",
 ]
+
+
+Mode = Literal["normal", "low"]
+"""A judge's mode. "normal" is the default. In "low" mode, more of the judge's decisions are fast, and its labels may
+differ more often from a careful reading of the instructions. Low mode allows that on up to about 10% of inputs, and
+normal mode on up to about 5%."""
 
 
 class Example(TypedDict, total=False):
@@ -101,6 +108,8 @@ class Judge:
     # The calibrations that the call which returned this judge started and was charged a fee for: 1 for a call
     # that made a judge, or that gave it new instructions or labels. 0 for other calls.
     billed_calibrations: int = 0
+    # "normal" or "low" (Mode). "normal" when the API sends no mode.
+    mode: str = "normal"
 
     @classmethod
     def of(cls, data: Mapping[str, Any]) -> Judge:
@@ -135,6 +144,7 @@ class Judge:
             updated_at=data["updated_at"],
             billed_input_tokens=data.get("billed_input_tokens", 0),
             billed_calibrations=data.get("billed_calibrations", 0),
+            mode=data.get("mode", "normal"),
         )
 
 

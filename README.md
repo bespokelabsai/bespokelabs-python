@@ -305,6 +305,30 @@ an error, in the order of the inputs. `update()` renames a judge, or gives it ne
 instructions or labels. New instructions or labels make a new version, which
 calibrates again. `delete()` deletes a judge and the inputs stored for it.
 
+### Modes
+
+Each judge has a `mode`, either `"normal"`, the default, or `"low"`. In low
+mode, more of the judge's decisions are fast, and its labels may differ more
+often from a careful reading of the instructions. Low mode allows that on up to
+about 10% of inputs, and normal mode on up to about 5%. Low mode suits
+high-volume screening, where a few more differences are acceptable. Check it on
+labeled examples of your own.
+
+```python
+judge = judges.create(
+    name="spam-screen",
+    instructions='Label the message "spam" or "ok". Message: {message}',
+    labels=["spam", "ok"],
+    mode="low",
+)
+judge = judges.update(judge.id, mode="normal")
+```
+
+A new mode keeps the judge's version and what it learned. The judge calibrates
+again on about 200 of its next inputs, and `judge.status` is `"calibrating"`
+until it is ready. During part of a calibration, the API refuses a new mode with
+a 409 error. Try again a few minutes later.
+
 ### Billing
 
 Each decision is charged for its input tokens, which are the tokens of the

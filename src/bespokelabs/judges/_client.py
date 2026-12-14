@@ -15,7 +15,7 @@ from urllib.parse import quote
 import anyio
 import httpx
 
-from ._types import Judge, Label, Example, Decision, BatchResults
+from ._types import Mode, Judge, Label, Example, Decision, BatchResults
 from ..nimble._version import __version__
 
 __all__ = ["Judges", "AsyncJudges", "APIError", "APIConnectionError"]
@@ -129,16 +129,24 @@ def _example(example: Mapping[str, Any]) -> Dict[str, Any]:
     return body
 
 
-def _create_body(name: str, instructions: str, labels: Sequence[str], examples: Iterable[Example]) -> Dict[str, Any]:
-    return {
+def _create_body(
+    name: str, instructions: str, labels: Sequence[str], examples: Iterable[Example], mode: Optional[Mode]
+) -> Dict[str, Any]:
+    body: Dict[str, Any] = {
         "name": name,
         "instructions": instructions,
         "labels": _labels(labels),
         "examples": [_example(example) for example in examples],
     }
+    # Sent only when given, so that an API from before modes still takes the call.
+    if mode is not None:
+        body["mode"] = mode
+    return body
 
 
-def _update_body(name: Optional[str], instructions: Optional[str], labels: Optional[Sequence[str]]) -> Dict[str, Any]:
+def _update_body(
+    name: Optional[str], instructions: Optional[str], labels: Optional[Sequence[str]], mode: Optional[Mode]
+) -> Dict[str, Any]:
     body: Dict[str, Any] = {}
     if name is not None:
         body["name"] = name
@@ -146,6 +154,8 @@ def _update_body(name: Optional[str], instructions: Optional[str], labels: Optio
         body["instructions"] = instructions
     if labels is not None:
         body["labels"] = _labels(labels)
+    if mode is not None:
+        body["mode"] = mode
     return body
 
 
@@ -311,6 +321,7 @@ class Judges:
         instructions: str,
         labels: Sequence[str],
         examples: Iterable[Example] = (),
+        mode: Optional[Mode] = None,
     ) -> Judge:
         """Make a judge.
 
@@ -319,10 +330,14 @@ class Judges:
         {"inputs": {"reply": "..."}, "label": "send", "reason": "..."}. The judge calibrates on them.
         With 20 examples or more, it holds about 30% of them back to measure its agreement with you.
 
+        `mode` is "normal", the API's default, or "low". In low mode, more of the judge's decisions are
+        fast, and its labels may differ more often from a careful reading of the instructions.
+
         Making a judge starts its calibration, which is charged (`billed_calibrations`), and so is
         each example that it calibrates on (`billed_input_tokens`).
         """
-        return Judge.of(self._request("POST", "/v1/judges", body=_create_body(name, instructions, labels, examples)))
+        body = _create_body(name, instructions, labels, examples, mode)
+        return Judge.of(self._request("POST", "/v1/judges", body=body))
 
     def get(self, judge_id: str) -> Judge:
         """Read a judge, with its status, calibration, quality and usage."""
@@ -350,13 +365,17 @@ class Judges:
         name: Optional[str] = None,
         instructions: Optional[str] = None,
         labels: Optional[Sequence[str]] = None,
+        mode: Optional[Mode] = None,
     ) -> Judge:
-        """Rename a judge, or give it new instructions or labels.
+        """Rename a judge, give it new instructions or labels, or change its mode.
 
         Renaming is free. New instructions or labels make a new version, which calibrates again. That
-        is charged as a new calibration (`billed_calibrations`).
+        is charged as a new calibration (`billed_calibrations`). A new `mode` keeps the version and
+        what the judge learned, and the judge calibrates again on about 200 of its next inputs. During
+        part of a calibration, the API refuses a new mode with a 409. Try again a few minutes later.
         """
-        return Judge.of(self._request("PATCH", _path(judge_id), body=_update_body(name, instructions, labels)))
+        body = _update_body(name, instructions, labels, mode)
+        return Judge.of(self._request("PATCH", _path(judge_id), body=body))
 
     def delete(self, judge_id: str) -> None:
         """Delete a judge and every input stored for it."""
@@ -486,9 +505,10 @@ class AsyncJudges:
         instructions: str,
         labels: Sequence[str],
         examples: Iterable[Example] = (),
+        mode: Optional[Mode] = None,
     ) -> Judge:
         """Make a judge. See Judges.create()."""
-        body = _create_body(name, instructions, labels, examples)
+        body = _create_body(name, instructions, labels, examples, mode)
         return Judge.of(await self._request("POST", "/v1/judges", body=body))
 
     async def get(self, judge_id: str) -> Judge:
@@ -513,9 +533,10 @@ class AsyncJudges:
         name: Optional[str] = None,
         instructions: Optional[str] = None,
         labels: Optional[Sequence[str]] = None,
+        mode: Optional[Mode] = None,
     ) -> Judge:
-        """Rename a judge, or give it new instructions or labels. See Judges.update()."""
-        body = _update_body(name, instructions, labels)
+        """Rename a judge, give it new instructions or labels, or change its mode. See Judges.update()."""
+        body = _update_body(name, instructions, labels, mode)
         return Judge.of(await self._request("PATCH", _path(judge_id), body=body))
 
     async def delete(self, judge_id: str) -> None:
