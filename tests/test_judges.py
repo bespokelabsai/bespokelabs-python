@@ -154,6 +154,36 @@ def test_fields_that_an_older_api_leaves_out_read_as_zero() -> None:
     older = {**JUDGE, "calibration": {"inputs": 3, "inputs_needed": 400}}
     judge = Judge.of(older)
     assert (judge.calibration.queued, judge.billed_input_tokens, judge.billed_calibrations) == (0, 0, 0)
+    # An API from before modes sends none, and its judges are normal.
+    assert judge.mode == "normal"
+
+
+async def test_the_mode_is_sent_only_when_given(use_async: bool) -> None:
+    api = FakeAPI(
+        httpx.Response(201, json={**JUDGE, "mode": "low"}),
+        httpx.Response(200, json={**JUDGE, "mode": "normal"}),
+        httpx.Response(201, json=JUDGE),
+        httpx.Response(200, json=JUDGE),
+    )
+    async with open_judges(use_async, api) as judges:
+        low = await call(judges, "create", name="replies", instructions="{reply}", labels=["send", "block"], mode="low")
+        normal = await call(judges, "update", JUDGE["id"], mode="normal")
+        await call(judges, "create", name="replies", instructions="{reply}", labels=["send", "block"])
+        await call(judges, "update", JUDGE["id"], name="replies 2")
+    assert (low.mode, normal.mode) == ("low", "normal")
+    create_low, update_mode, create_plain, rename = api.bodies()
+    assert create_low["mode"] == "low"
+    assert update_mode == {"mode": "normal"}
+    assert "mode" not in create_plain and rename == {"name": "replies 2"}
+
+
+def test_a_judges_mode_can_be_passed_back_to_update() -> None:
+    api = FakeAPI(httpx.Response(200, json={**JUDGE, "mode": "low"}))
+    judge = Judge.of({**JUDGE, "mode": "low"})
+    with Judges("bespoke-test", base_url="https://api.test/", transport=httpx.MockTransport(api)) as judges:
+        # A typed call, so the type checkers see that Judge.mode fits update().
+        updated = judges.update(judge.id, mode=judge.mode)
+    assert updated.mode == "low" and api.bodies() == [{"mode": "low"}]
 
 
 async def test_labels_must_be_a_list(use_async: bool) -> None:

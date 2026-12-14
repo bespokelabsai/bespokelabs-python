@@ -64,6 +64,7 @@ Types:
 ```python
 from bespokelabs.judges import (
     Judge,
+    Mode,
     Calibration,
     Quality,
     Usage,
@@ -87,10 +88,10 @@ from bespokelabs.judges import Judges, AsyncJudges
 
 Methods:
 
-- <code title="post /v1/judges">judges.<a href="./src/bespokelabs/judges/_client.py">create</a>(name=..., instructions=..., labels=[...], examples=[...]) -> Judge</code>
+- <code title="post /v1/judges">judges.<a href="./src/bespokelabs/judges/_client.py">create</a>(name=..., instructions=..., labels=[...], examples=[...], mode=None) -> Judge</code>
 - <code title="get /v1/judges">judges.<a href="./src/bespokelabs/judges/_client.py">list</a>(limit=20, after=None) -> Iterator[Judge]</code>
 - <code title="get /v1/judges/{judge_id}">judges.<a href="./src/bespokelabs/judges/_client.py">get</a>(judge_id) -> Judge</code>
-- <code title="patch /v1/judges/{judge_id}">judges.<a href="./src/bespokelabs/judges/_client.py">update</a>(judge_id, name=None, instructions=None, labels=None) -> Judge</code>
+- <code title="patch /v1/judges/{judge_id}">judges.<a href="./src/bespokelabs/judges/_client.py">update</a>(judge_id, name=None, instructions=None, labels=None, mode=None) -> Judge</code>
 - <code title="delete /v1/judges/{judge_id}">judges.<a href="./src/bespokelabs/judges/_client.py">delete</a>(judge_id) -> None</code>
 - <code title="post /v1/judges/{judge_id}/decisions">judges.<a href="./src/bespokelabs/judges/_client.py">decide</a>(judge_id, inputs, idempotency_key=None) -> Decision</code>
 - <code title="post /v1/judges/{judge_id}/decisions/batch">judges.<a href="./src/bespokelabs/judges/_client.py">decide_batch</a>(judge_id, items) -> BatchResults</code>
@@ -105,3 +106,4 @@ Limits that the API checks:
 - `create()` takes up to 1,000 examples. `add_labels()` takes up to 1,000 labels.
 - `decide_batch()` takes 1 to 100 items. `calibrate()` takes 1 to 100 inputs and examples in all.
 - `list()` asks for 1 to 100 judges at a time.
+- `mode` is `"normal"` or `"low"`. The API refuses a new mode with a 409 during part of a calibration.
