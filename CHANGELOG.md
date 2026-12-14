@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.0 (2026-12-14)
+
+This is the first release of this SDK as `bespokelabs-nimble`. Its earlier
+releases were named `bespokelabs`, and `bespokelabs-nimble` 0.1.0 on PyPI is an
+older standalone SDK. The README's "Package migration" section says how to move
+from either one.
+
+- The SDK is now the `bespokelabs-nimble` distribution, in the
+  `bespokelabs.nimble` namespace package. Import `Nimble` and `AsyncNimble` from
+  `bespokelabs.nimble`. `BespokeLabs` and `AsyncBespokeLabs` remain as aliases.
+- `client.system_one(...)` calls Nimble directly, and `client.factcheck(...)`
+  checks claims in batches. The earlier `client.nimble.system_one(...)` and
+  `client.minicheck.factcheck.create(...)` calls remain.
+- Factcheck takes an `effort` of `low`, `medium` or `high`.
+- Fact check probabilities are validated before they become response objects.
+- `bespokelabs.judges` is a new client for hosted judges at `/v1/judges`.
+  `Judges` and `AsyncJudges` create, read, list, update and delete judges,
+  decide inputs one at a time or in batches, add labels, and calibrate. Each
+  judge has a `mode`, `"normal"` or `"low"`.
+
 ## 0.4.0 (2026-09-22)
 
 - Rename the `auth_token` client option and attribute to `api_key` in synchronous
