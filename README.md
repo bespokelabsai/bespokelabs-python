@@ -21,10 +21,10 @@ pip install --upgrade bespokelabs-nimble
 
 ## Package migration
 
-This checkout prepares the next `bespokelabs-nimble` release. The commands below
-apply once that release is published; PyPI's existing `0.1.0` is the older
-standalone SDK. To try this change before release, install this checkout with
-`pip install .` in a fresh virtual environment.
+Version 0.5.0 is the first release of this SDK as `bespokelabs-nimble`. Its
+earlier releases were named `bespokelabs`, and `bespokelabs-nimble` 0.1.0 is an
+older standalone SDK. Follow the section below for the package that you are
+moving from.
 
 ### From `bespokelabs`
 
