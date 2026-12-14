@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Union, Mapping, Iterator, Optional, Sequence, overload
+from typing import Any, Dict, List, Union, Mapping, Iterator, Optional, Sequence, cast, overload
 from dataclasses import dataclass
 from typing_extensions import Literal, Required, TypedDict, override
 
@@ -108,8 +108,9 @@ class Judge:
     # The calibrations that the call which returned this judge started and was charged a fee for: 1 for a call
     # that made a judge, or that gave it new instructions or labels. 0 for other calls.
     billed_calibrations: int = 0
-    # "normal" or "low" (Mode). "normal" when the API sends no mode.
-    mode: str = "normal"
+    # "normal" or "low". "normal" when the API sends no mode. It has the type that update() takes, so a
+    # judge's mode can be passed back to update().
+    mode: Mode = "normal"
 
     @classmethod
     def of(cls, data: Mapping[str, Any]) -> Judge:
@@ -144,7 +145,7 @@ class Judge:
             updated_at=data["updated_at"],
             billed_input_tokens=data.get("billed_input_tokens", 0),
             billed_calibrations=data.get("billed_calibrations", 0),
-            mode=data.get("mode", "normal"),
+            mode=cast(Mode, data.get("mode", "normal")),
         )
 
 

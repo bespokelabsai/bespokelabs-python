@@ -177,6 +177,15 @@ async def test_the_mode_is_sent_only_when_given(use_async: bool) -> None:
     assert "mode" not in create_plain and rename == {"name": "replies 2"}
 
 
+def test_a_judges_mode_can_be_passed_back_to_update() -> None:
+    api = FakeAPI(httpx.Response(200, json={**JUDGE, "mode": "low"}))
+    judge = Judge.of({**JUDGE, "mode": "low"})
+    with Judges("bespoke-test", base_url="https://api.test/", transport=httpx.MockTransport(api)) as judges:
+        # A typed call, so the type checkers see that Judge.mode fits update().
+        updated = judges.update(judge.id, mode=judge.mode)
+    assert updated.mode == "low" and api.bodies() == [{"mode": "low"}]
+
+
 async def test_labels_must_be_a_list(use_async: bool) -> None:
     api = FakeAPI()
     async with open_judges(use_async, api) as judges:
