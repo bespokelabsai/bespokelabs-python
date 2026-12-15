@@ -76,7 +76,7 @@ format = { chain = [
 "check:ruff" = "ruff check ."
 "fix:ruff" = "ruff check --fix ."
 
-"check:importable" = "python -c 'from bespokelabs.nimble import Nimble, AsyncNimble; from bespokelabs.judges import Judges, AsyncJudges'"
+"check:importable" = "python -c 'from bespokelabs.nimble import Nimble, AsyncNimble'"
 
 typecheck = { chain = [
   "typecheck:pyright",
@@ -127,7 +127,8 @@ pattern = '\[(.+?)\]\(((?!https?://)\S+?)\)'
 replacement = '[\1](https://github.com/bespokelabsai/bespokelabs-python/tree/main/\g<2>)'
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "judges/tests"]
+pythonpath = ["judges/src"]
 addopts = "--tb=short"
 xfail_strict = true
 asyncio_mode = "auto"
@@ -136,6 +137,7 @@ filterwarnings = [
 ]
 
 [tool.pyright]
+extraPaths = ["src", "judges/src"]
 # this enables practically every flag given by pyright.
 # there are a couple of flags that are still disabled by
 # default in strict mode as they are experimental and niche.
@@ -206,4 +208,5 @@ known-first-party = ["bespokelabs", "tests"]
 "bin/**.py" = ["T201", "T203"]
 "scripts/**.py" = ["T201", "T203"]
 "tests/**.py" = ["T201", "T203"]
+"judges/examples/**.py" = ["T201", "T203"]
 "examples/**.py" = ["T201", "T203"]

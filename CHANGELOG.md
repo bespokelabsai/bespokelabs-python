@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Hosted judges now ship separately as `bespokelabs-judges`. If you used
+  Judges with Nimble 0.5.0, upgrade Nimble before installing the new package.
+  The `bespokelabs.judges` imports and API are unchanged.
+
 ## 0.5.0 (2026-12-14)
 
 This is the first release of this SDK as `bespokelabs-nimble`. Its earlier

@@ -117,25 +117,23 @@ $ ./scripts/format
 
 ## Publishing and releases
 
-The distribution name is `bespokelabs-nimble`; the repository remains
-`bespokelabsai/bespokelabs-python`. Before publishing the first release from
-this repository under that name, make sure the publishing credential has
-access to the existing `bespokelabs-nimble` PyPI project and include the
-breaking migration notes from the README in the release notes. The existing
-`0.1.0` release provides a different standalone client API. Use the release
-pipeline to select the next version; do not overwrite an existing release.
+The two distributions share a repository and have independent versions.
+Build both from the repository root with `python -m build` and
+`python -m build judges`. Install them locally with `pip install . ./judges`.
+For Judges alone, use `pip install ./judges`.
 
-Changes made to this repository via the automated release PR pipeline should publish to PyPI automatically. If
-the changes aren't made through the automated pipeline, you may want to make releases manually.
+- Nimble uses the root project, the existing release pipeline and `vX.Y.Z` tags.
+  Release the first split version of Nimble before publishing Judges so users
+  can upgrade from the bundled Nimble 0.5.0.
+- Judges uses `judges/pyproject.toml`. Set its version in
+  `judges/src/bespokelabs/judges/_version.py` and publish a GitHub release
+  tagged `judges-vX.Y.Z` at that commit. The workflow verifies the tag against
+  the built wheel before uploading the wheel and source distribution.
 
-### Publish with a GitHub workflow
-
-You can release to package managers by using [the `Publish PyPI` GitHub action](https://www.github.com/bespokelabsai/bespokelabs-python/actions/workflows/publish-pypi.yml). This requires a setup organization or repository secret to be set up.
-
-### Publish manually
-
-If you need to manually release a package, you can run the `bin/publish-pypi` script with a `PYPI_TOKEN` set on
-the environment.
+The [Publish PyPI workflow](https://github.com/bespokelabsai/bespokelabs-python/actions/workflows/publish-pypi.yml)
+also supports a manual retry on the release tag. The publishing credential
+must have permission to publish the selected PyPI project. For Judges, set
+`BESPOKE_LABS_JUDGES_PYPI_TOKEN` or use the shared publishing credential.
 
 ## Nimble resource maintenance
 
@@ -167,10 +165,9 @@ The fixture in `tests/fixtures/nimble-systemone.json` is the first recorded resp
 
 ## Hosted judges client maintenance
 
-`src/bespokelabs/judges/` is a handwritten client for `/v1/judges`. Stainless does
-not generate it, so keep it when you regenerate the SDK. It ships in the
-`bespokelabs-nimble` distribution as its own namespace portion. Do not add a
-shared `bespokelabs/__init__.py` or a root `py.typed` file for it.
+`judges/src/bespokelabs/judges/` is the handwritten client for `/v1/judges`.
+Keep it independent of Nimble. Neither distribution should ship a shared
+`bespokelabs/__init__.py` or a root `py.typed` file.
 
 The client repeats a call only when that cannot do the work twice:
 
@@ -185,5 +182,5 @@ label that timed out may have run, so the client never repeats it.
 The tests run offline, against a fake API, without Prism or credentials:
 
 ```sh
-PYTHONPATH=src python -m pytest tests/test_judges.py tests/test_package_namespace.py
+PYTHONPATH=judges/src python -m pytest judges/tests
 ```

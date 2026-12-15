@@ -25,7 +25,7 @@ def test_separate_namespace_portions(tmp_path: Path, sdk_first: bool) -> None:
 import sys
 sys.path[:0] = {paths!r}
 import bespokelabs
-from bespokelabs import curator, sandbox, nimble, judges
+from bespokelabs import curator, sandbox, nimble
 from bespokelabs.nimble import BespokeLabs, AsyncBespokeLabs, APIError
 from bespokelabs.nimble.types.nimble import Question
 
@@ -40,8 +40,5 @@ with nimble.Nimble(api_key='test') as client:
     assert callable(client.factcheck)
     assert callable(client.nimble.system_one)
 assert callable(AsyncBespokeLabs)
-with judges.Judges(api_key='test') as judge_client:
-    assert callable(judge_client.decide)
-assert callable(judges.AsyncJudges)
 """
     subprocess.run([sys.executable, "-I", "-c", code], check=True, capture_output=True, text=True)

@@ -21,6 +21,7 @@ from bespokelabs.judges import (
     BatchResults,
     APIConnectionError,
     _client,
+    __version__,
 )
 
 JUDGE: Dict[str, Any] = {
@@ -136,7 +137,7 @@ async def test_create_sends_the_key_and_the_body_and_reads_the_judge(use_async: 
     [request] = api.requests
     assert (request.method, str(request.url)) == ("POST", "https://api.test/v1/judges")
     assert request.headers["authorization"] == "Bearer bespoke-test"
-    assert request.headers["user-agent"].startswith("Judges/Python ")
+    assert request.headers["user-agent"] == f"Judges/Python {__version__}"
     assert api.bodies() == [
         {
             "name": "replies",

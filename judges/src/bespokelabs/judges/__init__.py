@@ -34,8 +34,10 @@ from ._client import (
     AsyncJudges as AsyncJudges,
     APIConnectionError as APIConnectionError,
 )
+from ._version import __version__ as __version__
 
 __all__ = [
+    "__version__",
     "Judges",
     "AsyncJudges",
     "APIError",
