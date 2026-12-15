@@ -78,7 +78,7 @@ calibrates again. `delete()` deletes a judge and the inputs stored for it.
 
 ### Modes
 
-Each judge has a `mode`, either `"normal"`, the default, or `"low"`. In low
+Each judge has a `mode`. The default is `"normal"`. In low
 mode, more of the judge's decisions are fast, and its labels may differ more
 often from a careful reading of the instructions. Low mode allows that on up to
 about 10% of inputs, and normal mode on up to about 5%. Low mode suits
@@ -99,6 +99,27 @@ A new mode keeps the judge's version and what it learned. The judge calibrates
 again on about 200 of its next inputs, and `judge.status` is `"calibrating"`
 until it is ready. During part of a calibration, the API refuses a new mode with
 a 409 error. Try again a few minutes later.
+
+### Quality and budget preferences
+
+Use `mode="quality"` to prioritize label quality during calibration. Use
+`mode="budget"` to target a particular estimated inference cost per million
+input tokens. The default budget target is USD 0.60. The target is a planning
+estimate. It neither caps spending nor changes API charges.
+
+```python
+judge = judges.create(
+    name="review", instructions="Does {reply} answer the question?",
+    labels=["yes", "no"], mode="quality",
+)
+judge = judges.update(judge.id, mode="budget", max_cost_per_million=0.60)
+print(judge.mode, judge.max_cost_per_million)
+```
+
+Both clients accept the same options. A budget target must be finite and
+positive. Updating only the target is allowed on an existing budget judge.
+Changing the preference or target starts recalibration. Switching away from
+budget clears the target.
 
 ### Billing
 

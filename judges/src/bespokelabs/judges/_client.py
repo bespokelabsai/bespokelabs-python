@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import math
 import time
 import uuid
@@ -129,8 +130,24 @@ def _example(example: Mapping[str, Any]) -> Dict[str, Any]:
     return body
 
 
+def _routing(body: Dict[str, Any], mode: Optional[Mode], target: object) -> None:
+    if mode is not None:
+        body["mode"] = mode
+    if target is not None:
+        if mode is not None and mode != "budget":
+            raise ValueError("max_cost_per_million requires budget mode")
+        if isinstance(target, bool) or not isinstance(target, (int, float)) or not 0 < target <= sys.float_info.max:
+            raise ValueError("max_cost_per_million must be finite and positive")
+        body["max_cost_per_million"] = target
+
+
 def _create_body(
-    name: str, instructions: str, labels: Sequence[str], examples: Iterable[Example], mode: Optional[Mode]
+    name: str,
+    instructions: str,
+    labels: Sequence[str],
+    examples: Iterable[Example],
+    mode: Optional[Mode],
+    max_cost_per_million: Optional[float],
 ) -> Dict[str, Any]:
     body: Dict[str, Any] = {
         "name": name,
@@ -139,13 +156,18 @@ def _create_body(
         "examples": [_example(example) for example in examples],
     }
     # Sent only when given, so that an API from before modes still takes the call.
-    if mode is not None:
-        body["mode"] = mode
+    if mode is None and max_cost_per_million is not None:
+        raise ValueError("max_cost_per_million requires budget mode")
+    _routing(body, mode, max_cost_per_million)
     return body
 
 
 def _update_body(
-    name: Optional[str], instructions: Optional[str], labels: Optional[Sequence[str]], mode: Optional[Mode]
+    name: Optional[str],
+    instructions: Optional[str],
+    labels: Optional[Sequence[str]],
+    mode: Optional[Mode],
+    max_cost_per_million: Optional[float],
 ) -> Dict[str, Any]:
     body: Dict[str, Any] = {}
     if name is not None:
@@ -154,8 +176,7 @@ def _update_body(
         body["instructions"] = instructions
     if labels is not None:
         body["labels"] = _labels(labels)
-    if mode is not None:
-        body["mode"] = mode
+    _routing(body, mode, max_cost_per_million)
     return body
 
 
@@ -322,6 +343,7 @@ class Judges:
         labels: Sequence[str],
         examples: Iterable[Example] = (),
         mode: Optional[Mode] = None,
+        max_cost_per_million: Optional[float] = None,
     ) -> Judge:
         """Make a judge.
 
@@ -330,13 +352,14 @@ class Judges:
         {"inputs": {"reply": "..."}, "label": "send", "reason": "..."}. The judge calibrates on them.
         With 20 examples or more, it holds about 30% of them back to measure its agreement with you.
 
-        `mode` is "normal", the API's default, or "low". In low mode, more of the judge's decisions are
-        fast, and its labels may differ more often from a careful reading of the instructions.
+        `mode` can be "normal" (default), "low", "quality" or "budget". Only budget mode
+        accepts `max_cost_per_million`, an estimated USD target per million input tokens.
+        This setting does not change the price charged for decisions.
 
         Making a judge starts its calibration, which is charged (`billed_calibrations`), and so is
         each example that it calibrates on (`billed_input_tokens`).
         """
-        body = _create_body(name, instructions, labels, examples, mode)
+        body = _create_body(name, instructions, labels, examples, mode, max_cost_per_million)
         return Judge.of(self._request("POST", "/v1/judges", body=body))
 
     def get(self, judge_id: str) -> Judge:
@@ -366,6 +389,7 @@ class Judges:
         instructions: Optional[str] = None,
         labels: Optional[Sequence[str]] = None,
         mode: Optional[Mode] = None,
+        max_cost_per_million: Optional[float] = None,
     ) -> Judge:
         """Rename a judge, give it new instructions or labels, or change its mode.
 
@@ -374,7 +398,7 @@ class Judges:
         what the judge learned, and the judge calibrates again on about 200 of its next inputs. During
         part of a calibration, the API refuses a new mode with a 409. Try again a few minutes later.
         """
-        body = _update_body(name, instructions, labels, mode)
+        body = _update_body(name, instructions, labels, mode, max_cost_per_million)
         return Judge.of(self._request("PATCH", _path(judge_id), body=body))
 
     def delete(self, judge_id: str) -> None:
@@ -506,9 +530,10 @@ class AsyncJudges:
         labels: Sequence[str],
         examples: Iterable[Example] = (),
         mode: Optional[Mode] = None,
+        max_cost_per_million: Optional[float] = None,
     ) -> Judge:
         """Make a judge. See Judges.create()."""
-        body = _create_body(name, instructions, labels, examples, mode)
+        body = _create_body(name, instructions, labels, examples, mode, max_cost_per_million)
         return Judge.of(await self._request("POST", "/v1/judges", body=body))
 
     async def get(self, judge_id: str) -> Judge:
@@ -534,9 +559,10 @@ class AsyncJudges:
         instructions: Optional[str] = None,
         labels: Optional[Sequence[str]] = None,
         mode: Optional[Mode] = None,
+        max_cost_per_million: Optional[float] = None,
     ) -> Judge:
         """Rename a judge, give it new instructions or labels, or change its mode. See Judges.update()."""
-        body = _update_body(name, instructions, labels, mode)
+        body = _update_body(name, instructions, labels, mode, max_cost_per_million)
         return Judge.of(await self._request("PATCH", _path(judge_id), body=body))
 
     async def delete(self, judge_id: str) -> None:
