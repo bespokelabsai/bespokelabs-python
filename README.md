@@ -36,9 +36,15 @@ older standalone SDK.
 ### From `bespokelabs-nimble==0.5.0` with Judges
 
 Version 0.5.0 bundled Judges. To avoid two distributions owning the same files,
-use a fresh environment or upgrade Nimble to a release that excludes Judges
-before installing `bespokelabs-judges`. Keep importing `Judges` and `AsyncJudges`
-from `bespokelabs.judges`.
+use a fresh environment or upgrade Nimble to 0.6.0 or later before installing
+`bespokelabs-judges`. Run the commands in order.
+
+```sh
+pip install --upgrade "bespokelabs-nimble>=0.6.0"
+pip install --upgrade bespokelabs-judges
+```
+
+Keep importing `Judges` and `AsyncJudges` from `bespokelabs.judges`.
 
 ### From `bespokelabs`
 
