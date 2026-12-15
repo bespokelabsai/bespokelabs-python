@@ -9,6 +9,48 @@ on:
       - next
 
 jobs:
+  packages:
+    name: Check standalone SDKs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build wheels from both source distributions
+        run: |
+          python -m pip install build
+          python -m build
+          python -m build judges
+      - name: Test Judges without Nimble
+        run: |
+          python -m venv .venv
+          source .venv/bin/activate
+          python -m pip install judges/dist/*.whl
+          python -I - <<'PY'
+          from importlib.metadata import version
+          from importlib.util import find_spec
+          from bespokelabs.judges import Judges, AsyncJudges, __version__
+          assert __version__ == version("bespokelabs-judges")
+          assert find_spec("bespokelabs.nimble") is None
+          PY
+          python -m pip install pytest pytest-asyncio
+          python -m pytest -c judges/pyproject.toml judges/tests
+      - name: Check both packages survive removal of the other
+        run: |
+          source .venv/bin/activate
+          python -m pip install dist/*.whl
+          python -I -c 'import bespokelabs; assert bespokelabs.__file__ is None; from bespokelabs import judges, nimble'
+          python -m pip uninstall -y bespokelabs-judges
+          python -I - <<'PY'
+          from importlib.util import find_spec
+          from bespokelabs.nimble import Nimble, AsyncNimble
+          assert find_spec("bespokelabs.judges") is None
+          PY
+          python -m pip install judges/dist/*.whl
+          python -m pip uninstall -y bespokelabs-nimble
+          python -I -c 'from bespokelabs.judges import Judges, AsyncJudges'
+
   lint:
     name: lint
     runs-on: ubuntu-latest

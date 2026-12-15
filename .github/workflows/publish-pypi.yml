@@ -10,7 +10,8 @@ on:
 
 jobs:
   publish:
-    name: publish
+    name: Publish Nimble
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch')
     runs-on: ubuntu-latest
 
     steps:
@@ -29,3 +30,29 @@ jobs:
           bash ./bin/publish-pypi
         env:
           PYPI_TOKEN: ${{ secrets.BESPOKE_LABS_PYPI_TOKEN || secrets.PYPI_TOKEN }}
+
+  publish-judges:
+    name: Publish Judges
+    if: startsWith(github.ref, 'refs/tags/judges-v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build and check the Judges release
+        working-directory: judges
+        run: |
+          python -m pip install build twine
+          python -m build
+          python -m twine check --strict dist/*
+          python -m pip install dist/*.whl
+          version=$(python -c 'from bespokelabs.judges import __version__; print(__version__)')
+          test "$GITHUB_REF_NAME" = "judges-v$version"
+
+      - name: Publish Judges to PyPI
+        run: python -m twine upload judges/dist/*
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.BESPOKE_LABS_JUDGES_PYPI_TOKEN || secrets.BESPOKE_LABS_PYPI_TOKEN || secrets.PYPI_TOKEN }}

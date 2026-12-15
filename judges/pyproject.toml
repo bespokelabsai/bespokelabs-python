@@ -1,0 +1,36 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "bespokelabs-judges"
+dynamic = ["version"]
+description = "Synchronous and asynchronous Python clients for Bespoke Labs hosted judges"
+readme = "README.md"
+license = "Apache-2.0"
+authors = [{ name = "Bespoke Labs", email = "company@bespokelabs.ai" }]
+requires-python = ">=3.8"
+dependencies = [
+    "anyio>=3.5.0,<5",
+    "httpx>=0.23.0,<1",
+    "typing-extensions>=4.10,<5",
+]
+classifiers = ["Typing :: Typed", "Programming Language :: Python :: 3"]
+
+[project.urls]
+Repository = "https://github.com/bespokelabsai/bespokelabs-python"
+Documentation = "https://github.com/bespokelabsai/bespokelabs-python/blob/main/api.md#judges"
+
+[tool.hatch.version]
+path = "src/bespokelabs/judges/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bespokelabs"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/examples"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

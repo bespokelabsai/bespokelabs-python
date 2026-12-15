@@ -16,7 +16,7 @@ import anyio
 import httpx
 
 from ._types import Mode, Judge, Label, Example, Decision, BatchResults
-from ..nimble._version import __version__
+from ._version import __version__
 
 __all__ = ["Judges", "AsyncJudges", "APIError", "APIConnectionError"]
 
