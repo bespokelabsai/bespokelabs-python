@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import math
 import time
 import uuid
@@ -135,7 +136,7 @@ def _routing(body: Dict[str, Any], mode: Optional[Mode], target: object) -> None
     if target is not None:
         if mode is not None and mode != "budget":
             raise ValueError("max_cost_per_million requires budget mode")
-        if isinstance(target, bool) or not isinstance(target, (int, float)) or not math.isfinite(target) or target <= 0:
+        if isinstance(target, bool) or not isinstance(target, (int, float)) or not 0 < target <= sys.float_info.max:
             raise ValueError("max_cost_per_million must be finite and positive")
         body["max_cost_per_million"] = target
 

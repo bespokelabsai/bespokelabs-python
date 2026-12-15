@@ -491,7 +491,7 @@ async def test_quality_and_budget(use_async: bool) -> None:
         )
         changed = await call(judges, "update", budget.id, max_cost_per_million=1.2)
         quality = await call(judges, "update", budget.id, mode="quality")
-        for bad in (0, -1, True, float("nan"), float("inf")):
+        for bad in (0, -1, True, 10**400, float("nan"), float("inf")):
             with pytest.raises(ValueError, match="max_cost_per_million"):
                 await call(judges, "update", budget.id, mode="budget", max_cost_per_million=bad)
         with pytest.raises(ValueError, match="budget mode"):
