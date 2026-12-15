@@ -22,10 +22,8 @@ __all__ = [
 ]
 
 
-Mode = Literal["normal", "low"]
-"""A judge's mode. "normal" is the default. In "low" mode, more of the judge's decisions are fast, and its labels may
-differ more often from a careful reading of the instructions. Low mode allows that on up to about 10% of inputs, and
-normal mode on up to about 5%."""
+Mode = Literal["normal", "low", "quality", "budget"]
+"""Routing preference. The default is normal. Budget accepts a cost target."""
 
 
 class Example(TypedDict, total=False):
@@ -108,9 +106,10 @@ class Judge:
     # The calibrations that the call which returned this judge started and was charged a fee for: 1 for a call
     # that made a judge, or that gave it new instructions or labels. 0 for other calls.
     billed_calibrations: int = 0
-    # "normal" or "low". "normal" when the API sends no mode. It has the type that update() takes, so a
+    # "normal" when the API sends no mode. It has the type that update() takes, so a
     # judge's mode can be passed back to update().
     mode: Mode = "normal"
+    max_cost_per_million: Optional[float] = None
 
     @classmethod
     def of(cls, data: Mapping[str, Any]) -> Judge:
@@ -146,6 +145,7 @@ class Judge:
             billed_input_tokens=data.get("billed_input_tokens", 0),
             billed_calibrations=data.get("billed_calibrations", 0),
             mode=cast(Mode, data.get("mode", "normal")),
+            max_cost_per_million=data.get("max_cost_per_million"),
         )
 
 

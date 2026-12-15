@@ -471,3 +471,34 @@ def test_max_retries_must_be_a_whole_number_of_zero_or_more() -> None:
     for bad in (-1, True, 1.5, "3"):
         with pytest.raises(ValueError):
             Judges("bespoke-test", max_retries=bad)
+
+
+async def test_quality_and_budget(use_async: bool) -> None:
+    api = FakeAPI(
+        httpx.Response(201, json={**JUDGE, "mode": "budget", "max_cost_per_million": 0.6}),
+        httpx.Response(200, json={**JUDGE, "mode": "budget", "max_cost_per_million": 1.2}),
+        httpx.Response(200, json={**JUDGE, "mode": "quality"}),
+    )
+    async with open_judges(use_async, api) as judges:
+        budget = await call(
+            judges,
+            "create",
+            name="replies",
+            instructions="{reply}",
+            labels=["send", "block"],
+            mode="budget",
+            max_cost_per_million=0.6,
+        )
+        changed = await call(judges, "update", budget.id, max_cost_per_million=1.2)
+        quality = await call(judges, "update", budget.id, mode="quality")
+        for bad in (0, -1, True, float("nan"), float("inf")):
+            with pytest.raises(ValueError, match="max_cost_per_million"):
+                await call(judges, "update", budget.id, mode="budget", max_cost_per_million=bad)
+        with pytest.raises(ValueError, match="budget mode"):
+            await call(judges, "update", budget.id, mode="quality", max_cost_per_million=1)
+    assert budget.max_cost_per_million == 0.6 and changed.max_cost_per_million == 1.2
+    assert quality.mode == "quality" and quality.max_cost_per_million is None
+    create, update, switch = api.bodies()
+    assert create["mode"] == "budget" and create["max_cost_per_million"] == 0.6
+    assert update == {"max_cost_per_million": 1.2}
+    assert switch == {"mode": "quality"}
