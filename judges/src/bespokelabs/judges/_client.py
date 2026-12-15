@@ -129,7 +129,7 @@ def _example(example: Mapping[str, Any]) -> Dict[str, Any]:
     return body
 
 
-def _routing(body: Dict[str, Any], mode: Optional[Mode], target: Optional[float]) -> None:
+def _routing(body: Dict[str, Any], mode: Optional[Mode], target: object) -> None:
     if mode is not None:
         body["mode"] = mode
     if target is not None:
