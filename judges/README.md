@@ -12,9 +12,10 @@ pip install --upgrade bespokelabs-judges
 Set `BESPOKE_API_KEY` to your API key. To use a custom API endpoint, set
 `BESPOKE_LABS_BASE_URL`.
 
-If you used Judges through `bespokelabs-nimble==0.5.0`, install this package in
-a fresh virtual environment. That release bundled the same files and uninstalling
-it could remove your Judges client. Your existing imports still work.
+If you used Judges through `bespokelabs-nimble==0.5.0`, use a fresh virtual
+environment or upgrade Nimble to 0.6.0 or later **before** installing Judges.
+Version 0.5.0 bundled the same files, so uninstalling it after installing Judges
+can remove your Judges client. Your existing imports still work.
 
 ## Create a judge and label an input
 
