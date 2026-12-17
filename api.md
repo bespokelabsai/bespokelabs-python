@@ -72,6 +72,7 @@ from bespokelabs.judges import (
     BatchResults,
     BatchResult,
     BatchError,
+    FallbackError,
     Example,
     DecisionLabel,
     Label,
@@ -88,22 +89,38 @@ from bespokelabs.judges import Judges, AsyncJudges
 
 Methods:
 
-- <code title="post /v1/judges">judges.<a href="./judges/src/bespokelabs/judges/_client.py">create</a>(name=..., instructions=..., labels=[...], examples=[...], mode=None) -> Judge</code>
+- <code title="post /v1/judges">judges.<a href="./judges/src/bespokelabs/judges/_client.py">create</a>(name=..., instructions=..., labels=[...], examples=[...], mode=None, max_cost_per_million=None) -> Judge</code>
 - <code title="get /v1/judges">judges.<a href="./judges/src/bespokelabs/judges/_client.py">list</a>(limit=20, after=None) -> Iterator[Judge]</code>
 - <code title="get /v1/judges/{judge_id}">judges.<a href="./judges/src/bespokelabs/judges/_client.py">get</a>(judge_id) -> Judge</code>
-- <code title="patch /v1/judges/{judge_id}">judges.<a href="./judges/src/bespokelabs/judges/_client.py">update</a>(judge_id, name=None, instructions=None, labels=None, mode=None) -> Judge</code>
+- <code title="patch /v1/judges/{judge_id}">judges.<a href="./judges/src/bespokelabs/judges/_client.py">update</a>(judge_id, name=None, instructions=None, labels=None, mode=None, max_cost_per_million=None) -> Judge</code>
 - <code title="delete /v1/judges/{judge_id}">judges.<a href="./judges/src/bespokelabs/judges/_client.py">delete</a>(judge_id) -> None</code>
-- <code title="post /v1/judges/{judge_id}/decisions">judges.<a href="./judges/src/bespokelabs/judges/_client.py">decide</a>(judge_id, inputs, idempotency_key=None) -> Decision</code>
+- <code title="post /v1/judges/{judge_id}/decisions">judges.<a href="./judges/src/bespokelabs/judges/_client.py">decide</a>(judge_id, inputs, idempotency_key=None, fallback=None) -> Decision</code>
 - <code title="post /v1/judges/{judge_id}/decisions/batch">judges.<a href="./judges/src/bespokelabs/judges/_client.py">decide_batch</a>(judge_id, items) -> BatchResults</code>
 - <code title="post /v1/judges/{judge_id}/labels">judges.<a href="./judges/src/bespokelabs/judges/_client.py">add_labels</a>(judge_id, labels) -> int</code>
 - <code title="post /v1/judges/{judge_id}/calibrate">judges.<a href="./judges/src/bespokelabs/judges/_client.py">calibrate</a>(judge_id, inputs=[...], examples=[...]) -> Judge</code>
 
 `AsyncJudges` has the same methods, which you await. Its `list()` returns an async iterator.
 
-Limits that the API checks:
+### Decision routing
+
+`Decision.label` is the hosted label. `Decision` and successful `BatchResult` items
+include `confidence: Optional[float]` (a routing score, default `None`) and
+`needs_fallback: bool` (default `False`). Check `BatchResult.error` first.
+Batch routing is manual. Use the flag directly even when the score is missing.
+An unvalidated judge can flag every decision.
+
+Only single decisions accept `fallback(inputs) -> str`. `AsyncJudges` also
+accepts a callback returning an awaitable label. A flagged success invokes
+the local function once after HTTP retries. A separate call can invoke it
+again even when the hosted idempotency key is reused. `Decision.fallback_label`
+holds the optional override and `Decision.final_label` selects the override
+or hosted label. `FallbackError.decision` preserves the prediction if the
+callback fails. See [routing examples](judges/README.md#routing-decisions).
+
+### API limits
 
 - A judge has 2 to 20 labels, and its instructions have 1 to 20 inputs, each named in braces, e.g., `{reply}`.
 - `create()` takes up to 1,000 examples. `add_labels()` takes up to 1,000 labels.
 - `decide_batch()` takes 1 to 100 items. `calibrate()` takes 1 to 100 inputs and examples in all.
 - `list()` asks for 1 to 100 judges at a time.
-- `mode` is `"normal"` or `"low"`. The API refuses a new mode with a 409 during part of a calibration.
+- `mode` accepts `"normal"`, `"low"`, `"quality"` and `"budget"`. Only budget mode accepts a finite, positive `max_cost_per_million`.

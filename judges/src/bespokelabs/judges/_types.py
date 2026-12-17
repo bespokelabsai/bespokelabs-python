@@ -48,12 +48,7 @@ Label = Union[DecisionLabel, Example]
 
 @dataclass(frozen=True)
 class Calibration:
-    """How many inputs the judge has calibrated on, of about how many it needs before it is ready.
-
-    `queued` counts the inputs that wait for the judge to calibrate on them, e.g., a new judge's examples, or the
-    inputs of a `calibrate()` call. They are already paid for. So a judge still needs about
-    `inputs_needed - inputs - queued` more.
-    """
+    """Progress reported by the API for explicit calibration inputs and examples."""
 
     inputs: int
     inputs_needed: int
@@ -93,18 +88,15 @@ class Judge:
     labels: List[str]
     # The names of the inputs, from the {name} slots in the instructions.
     inputs: List[str]
-    # "calibrating" or "ready". Decisions work in both. They are slower while the judge calibrates.
+    # A successful decision can still request fallback regardless of this status.
     status: str
     calibration: Calibration
     quality: Quality
     usage: Usage
     created_at: str
     updated_at: str
-    # The input tokens that the call which returned this judge was charged for: the examples that a new judge
-    # calibrates on, or the inputs and examples that a calibrate() call queued. 0 for other calls.
+    # Hosted usage reported for this call.
     billed_input_tokens: int = 0
-    # The calibrations that the call which returned this judge started and was charged a fee for: 1 for a call
-    # that made a judge, or that gave it new instructions or labels. 0 for other calls.
     billed_calibrations: int = 0
     # "normal" when the API sends no mode. It has the type that update() takes, so a
     # judge's mode can be passed back to update().
@@ -151,6 +143,8 @@ class Judge:
 
 @dataclass(frozen=True)
 class Decision:
+    """A hosted prediction. Local fallback never changes its label, ID, routing fields or usage."""
+
     id: str
     judge_id: str
     judge_version: int
@@ -161,16 +155,31 @@ class Decision:
     # What this call was charged for: input_tokens, or 0 when the call repeated an Idempotency-Key.
     billed_input_tokens: int = 0
 
+    # A routing score, not a probability of correctness. Only an explicit true flag requests fallback.
+    confidence: Optional[float] = None
+    needs_fallback: bool = False
+    fallback_label: Optional[str] = None
+
+    @property
+    def final_label(self) -> str:
+        """Use the local label when a callback ran, otherwise the hosted label."""
+        return self.label if self.fallback_label is None else self.fallback_label
+
     @classmethod
     def of(cls, data: Mapping[str, Any]) -> Decision:
+        label = data.get("label")
+        if data.get("error") is not None or not isinstance(label, str) or not label.strip():
+            raise ValueError("Expected a successful hosted decision with a label")
         return cls(
             id=data["id"],
             judge_id=data["judge_id"],
             judge_version=data["judge_version"],
-            label=data["label"],
+            label=label,
             input_tokens=data["input_tokens"],
             created_at=data["created_at"],
             billed_input_tokens=data.get("billed_input_tokens", 0),
+            confidence=data.get("confidence"),
+            needs_fallback=data.get("needs_fallback") is True,
         )
 
 
@@ -182,21 +191,32 @@ class BatchError:
 
 @dataclass(frozen=True)
 class BatchResult:
-    """One item of a batch. It has a label, or an error. Only the items with a label are charged."""
+    """Check error first. Only successful items carry routing information."""
 
     id: Optional[str]
     label: Optional[str]
     input_tokens: Optional[int]
     error: Optional[BatchError]
+    confidence: Optional[float] = None
+    needs_fallback: bool = False
 
     @classmethod
     def of(cls, data: Mapping[str, Any]) -> BatchResult:
         error = data.get("error")
+        if error is not None:
+            return cls(
+                id=data.get("id"),
+                label=None,
+                input_tokens=data.get("input_tokens"),
+                error=BatchError(status=error["status"], detail=error.get("detail")),
+            )
         return cls(
             id=data.get("id"),
             label=data.get("label"),
             input_tokens=data.get("input_tokens"),
-            error=BatchError(status=error["status"], detail=error.get("detail")) if error else None,
+            error=None,
+            confidence=data.get("confidence"),
+            needs_fallback=data.get("needs_fallback") is True,
         )
 
 

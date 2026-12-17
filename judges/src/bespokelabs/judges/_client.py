@@ -8,8 +8,24 @@ import math
 import time
 import uuid
 import random
-from typing import Any, Dict, List, Union, Mapping, Iterable, Iterator, Optional, Sequence, AsyncIterator, cast
+import inspect
+from typing import (
+    Any,
+    Dict,
+    List,
+    Union,
+    Mapping,
+    Callable,
+    Iterable,
+    Iterator,
+    Optional,
+    Sequence,
+    Awaitable,
+    AsyncIterator,
+    cast,
+)
 from datetime import datetime, timezone
+from dataclasses import replace
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote
 
@@ -19,7 +35,7 @@ import httpx
 from ._types import Mode, Judge, Label, Example, Decision, BatchResults
 from ._version import __version__
 
-__all__ = ["Judges", "AsyncJudges", "APIError", "APIConnectionError"]
+__all__ = ["Judges", "AsyncJudges", "APIError", "APIConnectionError", "FallbackError"]
 
 DEFAULT_BASE_URL = "https://api.bespokelabs.ai"
 # The gateway stops waiting for a judge after 280 seconds and answers 504. The
@@ -44,11 +60,25 @@ _sleep = time.sleep
 _async_sleep = anyio.sleep
 
 
-class APIError(Exception):
-    """The API answered with an error, or gave no answer (APIConnectionError).
+class FallbackError(Exception):
+    """The local callback failed. The hosted result is available as decision."""
 
-    A call that gets an answer with an error is not charged.
-    """
+    def __init__(self, decision: Decision) -> None:
+        self.decision = decision
+        super().__init__(f"Local fallback failed for decision {decision.id}")
+
+
+def _with_fallback(decision: Decision, label: object) -> Decision:
+    if inspect.iscoroutine(label):
+        label.close()
+        raise TypeError("Use AsyncJudges for an async fallback")
+    if not isinstance(label, str) or not label.strip():
+        raise ValueError("fallback must return a non-empty label string")
+    return replace(decision, fallback_label=label)
+
+
+class APIError(Exception):
+    """The API answered with an error, or gave no answer (APIConnectionError)."""
 
     status_code: Optional[int]
     detail: Any
@@ -350,14 +380,10 @@ class Judges:
         Name each input in `instructions` in braces, e.g., {reply}, and say how to choose one of the
         `labels`. `examples` are optional: inputs with the labels that you know are right, e.g.,
         {"inputs": {"reply": "..."}, "label": "send", "reason": "..."}. The judge calibrates on them.
-        With 20 examples or more, it holds about 30% of them back to measure its agreement with you.
 
         `mode` can be "normal" (default), "low", "quality" or "budget". Only budget mode
         accepts `max_cost_per_million`, an estimated USD target per million input tokens.
-        This setting does not change the price charged for decisions.
-
-        Making a judge starts its calibration, which is charged (`billed_calibrations`), and so is
-        each example that it calibrates on (`billed_input_tokens`).
+        See the returned judge for the reported calibration status and usage.
         """
         body = _create_body(name, instructions, labels, examples, mode, max_cost_per_million)
         return Judge.of(self._request("POST", "/v1/judges", body=body))
@@ -393,10 +419,7 @@ class Judges:
     ) -> Judge:
         """Rename a judge, give it new instructions or labels, or change its mode.
 
-        Renaming is free. New instructions or labels make a new version, which calibrates again. That
-        is charged as a new calibration (`billed_calibrations`). A new `mode` keeps the version and
-        what the judge learned, and the judge calibrates again on about 200 of its next inputs. During
-        part of a calibration, the API refuses a new mode with a 409. Try again a few minutes later.
+        New instructions or labels create a new version. Use calibrate() to submit calibration data.
         """
         body = _update_body(name, instructions, labels, mode, max_cost_per_million)
         return Judge.of(self._request("PATCH", _path(judge_id), body=body))
@@ -405,30 +428,43 @@ class Judges:
         """Delete a judge and every input stored for it."""
         self._request("DELETE", _path(judge_id))
 
-    def decide(self, judge_id: str, inputs: Mapping[str, str], *, idempotency_key: Optional[str] = None) -> Decision:
-        """Get the judge's label for one input, e.g., {"reply": "..."}.
+    def decide(
+        self,
+        judge_id: str,
+        inputs: Mapping[str, str],
+        *,
+        idempotency_key: Optional[str] = None,
+        fallback: Optional[Callable[[Dict[str, str]], str]] = None,
+    ) -> Decision:
+        """Get a hosted decision. Pass a stable idempotency_key to replay the same hosted request.
 
-        The decision is charged for the tokens of the judge's instructions and of the inputs. The call
-        sends an Idempotency-Key, a new one unless you pass `idempotency_key`. A call with a key that
-        was used before returns the first decision, and is not charged again. So pass your own key if
-        your program may repeat the same decision, e.g., after a restart.
+        For a successful decision with needs_fallback=True, fallback(inputs) may return a local
+        label. It runs once after HTTP retries, including on an explicit replay. Read final_label
+        for the selected label. The hosted label is always label. If fallback raises or returns
+        an invalid result, FallbackError.decision holds the hosted decision.
         """
-        return Decision.of(
+        payload = dict(inputs)
+        decision = Decision.of(
             self._request(
                 "POST",
                 _path(judge_id, "decisions"),
-                body={"inputs": dict(inputs)},
+                body={"inputs": payload},
                 headers={"Idempotency-Key": _idempotency_key(idempotency_key)},
                 idempotent=True,
             )
         )
+        if fallback is None or not decision.needs_fallback:
+            return decision
+        try:
+            return _with_fallback(decision, fallback(payload))
+        except Exception as exc:
+            raise FallbackError(decision) from exc
 
     def decide_batch(self, judge_id: str, items: Iterable[Mapping[str, str]]) -> BatchResults:
         """Get the judge's labels for up to 100 inputs in one call.
 
-        Each result has a label or an error, in the order of the items. Only the items with a label
-        are charged. A batch takes no Idempotency-Key, so the client does not repeat a batch that
-        timed out.
+        Results are ordered. Check each error before routing flagged labels locally. Batches
+        have no callback or Idempotency-Key and are not retried after a timeout.
         """
         return BatchResults.of(self._request("POST", _path(judge_id, "decisions", "batch"), body=_batch_body(items)))
 
@@ -436,9 +472,8 @@ class Judges:
         """Give the judge your labels, up to 1,000 per call, and return how many it took.
 
         Each label is for one of the judge's decisions, e.g., {"decision_id": "...", "label": "send"},
-        or for new inputs, e.g., {"inputs": {"reply": "..."}, "label": "send"}. Labels are free, and
-        the judge measures its agreement with you on them. The judge does not calibrate on these
-        inputs. To calibrate it on labeled inputs, send them as the `examples` of calibrate().
+        or for new inputs, e.g., {"inputs": {"reply": "..."}, "label": "send"}. Keep human labels
+        separate from local model predictions. For calibration, use the examples of calibrate().
         """
         return int(self._request("POST", _path(judge_id, "labels"), body=_labels_body(labels))["added"])
 
@@ -449,16 +484,9 @@ class Judges:
         *,
         examples: Iterable[Example] = (),
     ) -> Judge:
-        """Send a calibrating judge up to 100 inputs and examples in all, so it gets ready sooner.
+        """Submit up to 100 calibration inputs and labeled examples in total.
 
-        `inputs` are past inputs with no labels. `examples` are inputs with the labels that you know
-        are right, e.g., {"inputs": {"reply": "..."}, "label": "send"}. The judge uses your labels as
-        the right answers, keeps them as labels, and queues the examples before the inputs.
-
-        Each input and example that the judge queues is charged as a decision on it would be. A
-        judge that is not calibrating, or that has queued as many as it takes, queues none, and
-        those are not charged. To pay only for what a judge still needs, send at most
-        `calibration.inputs_needed - calibration.inputs - calibration.queued` in all.
+        Use inputs for past inputs without labels and examples for known answers.
         """
         return Judge.of(self._request("POST", _path(judge_id, "calibrate"), body=_calibrate_body(inputs, examples)))
 
@@ -570,18 +598,36 @@ class AsyncJudges:
         await self._request("DELETE", _path(judge_id))
 
     async def decide(
-        self, judge_id: str, inputs: Mapping[str, str], *, idempotency_key: Optional[str] = None
+        self,
+        judge_id: str,
+        inputs: Mapping[str, str],
+        *,
+        idempotency_key: Optional[str] = None,
+        fallback: Optional[Callable[[Dict[str, str]], Union[str, Awaitable[str]]]] = None,
     ) -> Decision:
-        """Get the judge's label for one input. See Judges.decide()."""
-        return Decision.of(
+        """Get a decision as in Judges.decide(). The fallback may return a label or an awaitable.
+
+        Synchronous callbacks run inline. Use an async callback for provider I/O.
+        """
+        payload = dict(inputs)
+        decision = Decision.of(
             await self._request(
                 "POST",
                 _path(judge_id, "decisions"),
-                body={"inputs": dict(inputs)},
+                body={"inputs": payload},
                 headers={"Idempotency-Key": _idempotency_key(idempotency_key)},
                 idempotent=True,
             )
         )
+        if fallback is None or not decision.needs_fallback:
+            return decision
+        try:
+            label = fallback(payload)
+            if inspect.isawaitable(label):
+                label = await label
+            return _with_fallback(decision, label)
+        except Exception as exc:
+            raise FallbackError(decision) from exc
 
     async def decide_batch(self, judge_id: str, items: Iterable[Mapping[str, str]]) -> BatchResults:
         """Get the judge's labels for up to 100 inputs in one call. See Judges.decide_batch()."""
@@ -599,6 +645,6 @@ class AsyncJudges:
         *,
         examples: Iterable[Example] = (),
     ) -> Judge:
-        """Send a calibrating judge up to 100 inputs and examples in all. See Judges.calibrate()."""
+        """Submit up to 100 calibration inputs and examples. See Judges.calibrate()."""
         body = _calibrate_body(inputs, examples)
         return Judge.of(await self._request("POST", _path(judge_id, "calibrate"), body=body))
