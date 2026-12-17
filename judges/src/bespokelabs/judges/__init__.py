@@ -32,6 +32,7 @@ from ._client import (
     Judges as Judges,
     APIError as APIError,
     AsyncJudges as AsyncJudges,
+    FallbackError as FallbackError,
     APIConnectionError as APIConnectionError,
 )
 from ._version import __version__ as __version__
@@ -41,6 +42,7 @@ __all__ = [
     "Judges",
     "AsyncJudges",
     "APIError",
+    "FallbackError",
     "APIConnectionError",
     "Judge",
     "Mode",

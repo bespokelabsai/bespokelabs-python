@@ -19,6 +19,7 @@ from bespokelabs.judges import (
     APIError,
     AsyncJudges,
     BatchResults,
+    FallbackError,
     APIConnectionError,
     _client,
     __version__,
@@ -270,6 +271,160 @@ async def test_a_decision_takes_your_idempotency_key(use_async: bool) -> None:
                 await call(judges, "decide", JUDGE["id"], {"reply": "Thanks!"}, idempotency_key=bad)
     assert decision.billed_input_tokens == 0
     assert [request.headers["idempotency-key"] for request in api.requests] == ["reply-17"]
+
+
+async def test_flagged_decision_keeps_the_hosted_label_by_default(use_async: bool) -> None:
+    api = FakeAPI(httpx.Response(200, json={**DECISION, "confidence": 0.7, "needs_fallback": True}))
+    async with open_judges(use_async, api) as judges:
+        result = await call(judges, "decide", JUDGE["id"], {"reply": "Hi"})
+    assert result.confidence == 0.7 and result.needs_fallback is True
+    assert result.label == result.final_label == "send"
+    assert result.fallback_label is None
+    assert len(api.requests) == 1
+
+
+async def test_only_explicit_true_invokes_fallback(use_async: bool) -> None:
+    def unexpected(inputs: Dict[str, str]) -> str:
+        raise AssertionError(inputs)
+
+    api = FakeAPI(
+        httpx.Response(200, json={**DECISION, "confidence": 0.0, "needs_fallback": False}),
+        httpx.Response(200, json=DECISION),
+        httpx.Response(200, json={**DECISION, "needs_fallback": "false"}),
+    )
+    async with open_judges(use_async, api) as judges:
+        for score in (0.0, None, None):
+            result = await call(judges, "decide", JUDGE["id"], {"reply": "Hi"}, fallback=unexpected)
+            assert result.confidence == score and result.needs_fallback is False
+            assert result.label == result.final_label == "send" and result.fallback_label is None
+
+
+async def test_local_fallback_after_retries_and_on_replay(use_async: bool) -> None:
+    flagged = {**DECISION, "confidence": None, "needs_fallback": True}
+    api = FakeAPI(
+        httpx.ReadTimeout("timeout"),
+        httpx.Response(503, json=flagged),
+        httpx.Response(200, json=flagged),
+        httpx.Response(200, json={**flagged, "billed_input_tokens": 0}),
+    )
+    inputs = {"reply": "Hi"}
+    calls: List[int] = []
+
+    def fallback(payload: Dict[str, str]) -> str:
+        assert payload == inputs
+        calls.append(len(api.requests))
+        payload["provider"] = "private-credential"
+        return "block"
+
+    async with open_judges(use_async, api) as judges:
+        for billed in (9, 0):
+            result = await call(judges, "decide", JUDGE["id"], inputs, fallback=fallback, idempotency_key="stable")
+            assert result.label == "send" and result.fallback_label == result.final_label == "block"
+            assert result.confidence is None and result.needs_fallback is True
+            assert (result.id, result.judge_id, result.judge_version) == (DECISION["id"], JUDGE["id"], 1)
+            assert (result.input_tokens, result.billed_input_tokens) == (9, billed)
+    assert calls == [3, 4]
+    assert inputs == {"reply": "Hi"}
+    assert api.bodies() == [{"inputs": inputs}] * 4
+    for request in api.requests:
+        assert request.headers["idempotency-key"] == "stable"
+        assert request.url.path == f"/v1/judges/{JUDGE['id']}/decisions"
+        assert not request.url.query and "private-credential" not in str(request.headers)
+
+
+async def test_async_callback_is_awaited_and_requires_async_client(use_async: bool) -> None:
+    api = FakeAPI(httpx.Response(200, json={**DECISION, "confidence": 0.0, "needs_fallback": True}))
+
+    async def fallback(payload: Dict[str, str]) -> str:
+        assert payload == {"reply": "Hi"}
+        return "block"
+
+    async with open_judges(use_async, api) as judges:
+        if isinstance(judges, AsyncJudges):
+            result = await judges.decide(JUDGE["id"], {"reply": "Hi"}, fallback=fallback)
+            assert result.confidence == 0.0 and result.needs_fallback is True
+            assert result.final_label == "block" and result.label == "send"
+        else:
+            with pytest.raises(FallbackError) as exc:
+                await call(judges, "decide", JUDGE["id"], {"reply": "Hi"}, fallback=fallback)
+            assert isinstance(exc.value.__cause__, TypeError)
+
+
+async def test_hosted_errors_do_not_call_fallback(use_async: bool) -> None:
+    flagged = {**DECISION, "needs_fallback": True}
+    api = FakeAPI(
+        httpx.Response(422, json=flagged),
+        httpx.ReadTimeout("timeout"),
+        httpx.Response(200, text="invalid JSON"),
+        httpx.Response(200, json={**flagged, "error": {"status": 422}}),
+        httpx.Response(200, json={**flagged, "label": None}),
+    )
+
+    def unexpected(inputs: Dict[str, str]) -> str:
+        raise AssertionError(inputs)
+
+    async with open_judges(use_async, api, max_retries=0) as judges:
+        for error in (APIError, APIConnectionError, APIError, ValueError, ValueError):
+            with pytest.raises(error):
+                await call(judges, "decide", JUDGE["id"], {"reply": "a"}, fallback=unexpected)
+
+
+async def test_callback_failure_preserves_decision_without_retry(use_async: bool) -> None:
+    api = FakeAPI(httpx.Response(200, json={**DECISION, "confidence": 0.7, "needs_fallback": True}))
+    failure = httpx.ReadTimeout("local provider failed")
+    calls: List[Dict[str, str]] = []
+
+    def fail(inputs: Dict[str, str]) -> str:
+        calls.append(inputs)
+        raise failure
+
+    async def async_fail(inputs: Dict[str, str]) -> str:
+        return fail(inputs)
+
+    async with open_judges(use_async, api) as judges:
+        with pytest.raises(FallbackError) as exc:
+            await call(judges, "decide", JUDGE["id"], {"reply": "Hi"}, fallback=async_fail if use_async else fail)
+    assert len(api.requests) == 1 and calls == [{"reply": "Hi"}]
+    assert exc.value.__cause__ is failure
+    hosted = exc.value.decision
+    assert hosted.id == DECISION["id"] and hosted.label == "send" and hosted.fallback_label is None
+    assert hosted.needs_fallback and hosted.confidence == 0.7 and hosted.billed_input_tokens == 9
+
+
+@pytest.mark.parametrize("invalid", [None, "   ", 42])
+async def test_invalid_local_label(use_async: bool, invalid: object) -> None:
+    api = FakeAPI(httpx.Response(200, json={**DECISION, "needs_fallback": True}))
+
+    def fallback(_inputs: Dict[str, str]) -> object:
+        return invalid
+
+    async with open_judges(use_async, api) as judges:
+        with pytest.raises(FallbackError) as exc:
+            await call(judges, "decide", JUDGE["id"], {"reply": "Hi"}, fallback=fallback)
+    assert isinstance(exc.value.__cause__, ValueError)
+    assert exc.value.decision.final_label == "send" and len(api.requests) == 1
+
+
+async def test_mixed_batch_routes_successes_only_in_input_order(use_async: bool) -> None:
+    data = [
+        {**DECISION, "id": "a", "confidence": None, "needs_fallback": True},
+        {"error": {"status": 422}, "needs_fallback": True, "confidence": 0.5},
+        {**DECISION, "id": "b", "confidence": 0.0, "needs_fallback": False},
+        {**DECISION, "id": "c", "confidence": 0.7, "needs_fallback": True},
+        {**DECISION, "id": "d"},
+    ]
+    api = FakeAPI(httpx.Response(200, json={"data": data, "billed_input_tokens": 36}))
+    inputs = [{"reply": str(i)} for i in range(len(data))]
+    async with open_judges(use_async, api) as judges:
+        results = await call(judges, "decide_batch", JUDGE["id"], iter(inputs))
+    assert isinstance(results, BatchResults)
+    assert results.billed_input_tokens == 36 and len(results) == 5
+    assert [r.id for r in results] == ["a", None, "b", "c", "d"]
+    assert [r.confidence for r in results] == [None, None, 0.0, 0.7, None]
+    assert [r.needs_fallback for r in results] == [True, False, False, True, False]
+    assert results[1].error is not None and results[1].label is None
+    assert all(r.label == "send" and r.input_tokens == 9 for r in results if r.error is None)
+    assert api.bodies() == [{"items": [{"inputs": item} for item in inputs]}]
 
 
 async def test_a_create_that_timed_out_is_not_repeated(use_async: bool) -> None:
